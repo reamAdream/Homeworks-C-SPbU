@@ -1,120 +1,70 @@
-#include <winsock2.h>
-#include <WS2tcpip.h>
-#include <iostream>
-#include <string>
-#include <sstream>
-#include <fstream>
-#include <cstddef>
-#include <filesystem>
-#include <system_error>
-#include <thread>
-#include <vector>
-#include <exception>
-#include <windows.h>
 #include "http.hpp"
 
+#include <iostream>
+#include <system_error>
+#include <thread>
+
 int main(int argc, char* argv[]) {
-	//ПРОВЕРЯЕМ АРГУМЕНТЫ ЗАПУСКА
-	if (argc != 2) {
-		std::cout << "Usage: server <root_directory>\n";
-		return 1;
-	}
-	const std::string rootDirectory = argv[1];
+    if (argc != 2) {
+        std::cerr << "Usage: server <root_directory>\n";
+        return 1;
+    }
 
-	// wsaData{} - ПЕРЕМЕННАЯ, wsaData() - ОБЪЯВЛЕНИЕ ФУНКЦИИ
-	WSADATA wsaData{};
+    std::error_code pathError;
+    std::filesystem::path root = std::filesystem::canonical(argv[1], pathError);
+    if (pathError || !std::filesystem::is_directory(root, pathError)) {
+        std::cerr << "Cannot open directory: " << argv[1] << '\n';
+        return 1;
+    }
 
-	//ЗАПУСКАЕМ WinSock
-	WORD version = MAKEWORD(2, 2);
-	int error = WSAStartup(version, &wsaData) ;
-	if (error != 0) {
-		std::cerr << "WinSock can't start! Code: " << error << "\n";
-		return 1;
-	}
-	std::cout << "WinSock started\n";
+    WSADATA data{};
+    int error = WSAStartup(MAKEWORD(2, 2), &data);
+    if (error != 0) {
+        std::cerr << "WSAStartup: " << error << '\n';
+        return 1;
+    }
 
-	//СОЗДАЕМ СОКЕТ
-	SOCKET listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	if (listenSocket == INVALID_SOCKET) {
-		std::cerr << "Error! Code: " << WSAGetLastError() << '\n';
-		WSACleanup();
-		return 1;
-	}
+    SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listener == INVALID_SOCKET) {
+        std::cerr << "socket: " << WSAGetLastError() << '\n';
+        WSACleanup();
+        return 1;
+    }
 
-	//ГОТОВИМ АДРЕС 127.0.0.1:8080
-	sockaddr_in address{};
-	address.sin_family = AF_INET;
-	address.sin_port = htons(8080);
-	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(8080);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-	//ПРИВЯЗЫВАЕМ СОКЕТ К АДРЕСУ И ПОРТУ
-	int bindResult = bind(
-		listenSocket,
-		reinterpret_cast<const sockaddr*>(&address),
-		sizeof(address)
-	);
-	if (bindResult == SOCKET_ERROR) {
-		std::cerr << "Error! Code: " << WSAGetLastError() << "\n";
-		closesocket(listenSocket);
-		WSACleanup();
-		return 1;
-	}
+    int result = bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+    if (result == 0) {
+        result = listen(listener, SOMAXCONN);
+    }
+    if (result == SOCKET_ERROR) {
+        std::cerr << "Cannot listen on 127.0.0.1:8080: " << WSAGetLastError() << '\n';
+        closesocket(listener);
+        WSACleanup();
+        return 1;
+    }
 
-	//ПЕРЕВОДИМ СОКЕТ В СЛУШАЮЩИЙ РЕЖИМ
-	int listenResult = listen(listenSocket, SOMAXCONN);
-	if (listenResult == SOCKET_ERROR) {
-		std::cerr << "Error! Code: " << WSAGetLastError() << "\n";
-		closesocket(listenSocket);
-		WSACleanup();
-		return 1;
-	}
+    std::cout << "Listening on http://127.0.0.1:8080/\n";
+    while (true) {
+        SOCKET client = accept(listener, nullptr, nullptr);
+        if (client == INVALID_SOCKET) {
+            std::cerr << "accept: " << WSAGetLastError() << '\n';
+            break;
+        }
 
-	//ХРАНИМ ПОТОКИ ОБРАБОТКИ КЛИЕНТОВ
-	std::vector<std::thread> workers;
+        try {
+            // The main thread can accept the next client right away.
+            std::thread worker(handleClient, client, root);
+            worker.detach();
+        } catch (const std::system_error& failure) {
+            closesocket(client);
+            std::cerr << "Cannot start client thread: " << failure.what() << '\n';
+        }
+    }
 
-	//ПРИНИМАЕМ ПОДКЛЮЧЕНИЕ КЛИЕНТА
-	while (true) {
-		SOCKET clientSocket = accept(listenSocket, nullptr, nullptr);
-		if (clientSocket == INVALID_SOCKET) {
-			std::cerr << "Error! Code: " << WSAGetLastError() << "\n";
-			break;
-		}
-		std::cout << "Client connected!\n";
-
-		//УБИРАЕМ ЗАВЕРШИВШИЕСЯ ПОТОКИ
-		for (auto it = workers.begin(); it != workers.end();) {
-			const auto state = WaitForSingleObject(it->native_handle(), 0);
-			if (state == WAIT_OBJECT_0) {
-				it->join();
-				it = workers.erase(it);
-			}
-			else {
-				if (state == WAIT_FAILED) {
-					std::cerr << "Thread check failed: " << GetLastError() << "\n";
-				}
-				++it;
-			}
-		}
-
-		try {
-			workers.emplace_back(handleClient, clientSocket, rootDirectory);
-		}
-		catch (const std::exception& threadError) {
-			std::cerr << "Can't create thread: " << threadError.what() << "\n";
-			closesocket(clientSocket);
-			break;
-		}
-	}
-
-	//ЗАКРЫВАЕМ ПРОСЛУШИВАЮЩИЙ СОКЕТ
-	closesocket(listenSocket);
-
-	//ДОЖИДАЕМСЯ ЗАВЕРШЕНИЯ РАБОТНИКОВ
-	for (auto& worker : workers){
-		worker.join();
-	}
-
-	//ЗАКРЫВАЕМ WinSock
-	WSACleanup();
-	return 1;
+    closesocket(listener);
+    return 1;
 }

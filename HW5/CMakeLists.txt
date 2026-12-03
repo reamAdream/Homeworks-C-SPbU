@@ -26,7 +26,12 @@ add_executable(test_http
     src/http.cpp
 )
 
-foreach(hw5_target IN ITEMS server client test_http)
+add_executable(bench_http
+    bench/bench_http.cpp
+    src/http.cpp
+)
+
+foreach(hw5_target IN ITEMS server client test_http bench_http)
     target_include_directories(${hw5_target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/Include"
     )
