@@ -56,7 +56,7 @@ int main(int argc, char* argv[]) {
         }
 
         try {
-            // The main thread can accept the next client right away.
+            //ЗАПУСКАЕМ ПОТОК, ЧТОБЫ СРАЗУ ПРИНЯТЬ СЛЕДУЮЩЕГО КЛИЕНТА
             std::thread worker(handleClient, client, root);
             worker.detach();
         } catch (const std::system_error& failure) {

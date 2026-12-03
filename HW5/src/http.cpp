@@ -97,7 +97,7 @@ static bool readFile(const std::filesystem::path& root, const std::filesystem::p
 static void serveFile(SOCKET socket, const std::filesystem::path& root) {
     std::string request;
     char buffer[4096];
-    // The empty line marks the end of the headers.
+    //ЧИТАЕМ ДО ПУСТОЙ СТРОКИ ПОСЛЕ ЗАГОЛОВКОВ
     while (request.find("\r\n\r\n") == std::string::npos) {
         int received = recv(socket, buffer, sizeof(buffer), 0);
         if (received <= 0) {

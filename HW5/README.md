@@ -63,15 +63,3 @@ ctest --test-dir build --output-on-failure
 ```
 
 Тесты запускаются в Debug: используются `assert`, которые в Release могут быть отключены. Они проверяют разбор первой строки запроса, подготовку и сравнение путей, а также формирование заголовков и тела ответа, включая пустое тело и нулевой байт.
-
-## Бенчмарк
-
-В Developer PowerShell собери и запусти бенчмарк в Release:
-
-```powershell
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release --target bench_http
-.\build-release\bench_http.exe
-```
-
-Бенчмарк собирает по 1000 HTTP-ответов в памяти для тел размером 1 КиБ, 64 КиБ и 1 МиБ. Он печатает общее время и среднее время сборки ответа. Чтение с диска и передача по сети в замер не входят.

@@ -37,7 +37,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // A hostname can have several addresses. Try them in order.
+    //ПЕРЕБИРАЕМ АДРЕСА СЕРВЕРА
     SOCKET connection = INVALID_SOCKET;
     for (addrinfo* address = addresses; address != nullptr; address = address->ai_next) {
         connection = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
@@ -72,7 +72,7 @@ int main(int argc, char* argv[]) {
 
     int result = 1;
     if (sendAll(connection, request)) {
-        // Keep the bytes of the HTTP response as received, including CRLF.
+        //ВЫВОДИМ БАЙТЫ ОТВЕТА КАК ЕСТЬ
         _setmode(_fileno(stdout), _O_BINARY);
         char buffer[4096];
         while (true) {
